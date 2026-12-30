@@ -1,9 +1,5 @@
 package me.hitsync;
 
-import net.citizensnpcs.api.CitizensAPI;
-import net.citizensnpcs.api.npc.MemoryNPCDataStore;
-import net.citizensnpcs.api.npc.NPC;
-import net.citizensnpcs.api.npc.NPCRegistry;
 import org.bukkit.*;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
@@ -12,6 +8,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.util.Vector;
 
 import java.util.*;
@@ -19,7 +16,7 @@ import java.util.*;
 public class BotManager implements Listener {
 
     private static class Bot {
-        NPC npc;
+        Zombie body;
         Vector dir;
         double speed; // blocks per second, 0 = not flying
     }
@@ -32,8 +29,6 @@ public class BotManager implements Listener {
     }
 
     private final Hitsync plugin;
-    private final NPCRegistry registry =
-            CitizensAPI.createAnonymousNPCRegistry(new MemoryNPCDataStore());
     private final Map<UUID, Bot> bots = new HashMap<>();
 
     public BotManager(Hitsync plugin) {
@@ -43,17 +38,33 @@ public class BotManager implements Listener {
 
     public void add(Player p) {
         remove(p.getUniqueId());
+
+        ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+        SkullMeta skull = (SkullMeta) head.getItemMeta();
+        skull.setOwningPlayer(p);
+        head.setItemMeta(skull);
+
+        Location loc = p.getLocation().add(p.getLocation().getDirection().setY(0).multiply(2));
         Bot bot = new Bot();
-        bot.npc = registry.createNPC(EntityType.PLAYER, "HitsyncBot");
-        bot.npc.setProtected(false);
-        bot.npc.spawn(p.getLocation().add(p.getLocation().getDirection().setY(0).multiply(2)));
+        bot.body = p.getWorld().spawn(loc, Zombie.class, z -> {
+            z.setAdult();
+            z.setAware(false); // no thinking, but knockback still works
+            z.setShouldBurnInDay(false);
+            z.setPersistent(false);
+            z.setSilent(true);
+            z.setCanPickupItems(false);
+            z.setCustomName(ChatColor.AQUA + "HitsyncBot");
+            z.setCustomNameVisible(true);
+            z.getEquipment().clear();
+            z.getEquipment().setHelmet(head);
+        });
         bots.put(p.getUniqueId(), bot);
     }
 
     public boolean remove(UUID owner) {
         Bot bot = bots.remove(owner);
         if (bot == null) return false;
-        bot.npc.destroy();
+        bot.body.remove();
         return true;
     }
 
@@ -61,9 +72,13 @@ public class BotManager implements Listener {
         new ArrayList<>(bots.keySet()).forEach(this::remove);
     }
 
+    public boolean isBot(Entity e) {
+        return find(e) != null;
+    }
+
     private Bot find(Entity e) {
         for (Bot b : bots.values()) {
-            if (b.npc.isSpawned() && b.npc.getEntity().equals(e)) return b;
+            if (b.body.equals(e)) return b;
         }
         return null;
     }
@@ -71,17 +86,12 @@ public class BotManager implements Listener {
     // The bot never takes real damage
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onDamage(EntityDamageEvent e) {
-        if (find(e.getEntity()) != null) e.setDamage(0);
+        if (isBot(e.getEntity())) e.setDamage(0);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onKnockback(EntityDamageByEntityEvent e) {
-        Bot bot = find(e.getEntity());
-        if (bot == null || bot.speed > 0 || !(e.getDamager() instanceof Player p)) return;
-        Entity target = e.getEntity();
-        Vector kb = p.getLocation().getDirection().setY(0).normalize()
-                .multiply(p.isSprinting() ? 0.8 : 0.4).setY(0.36);
-        Bukkit.getScheduler().runTask(plugin, () -> target.setVelocity(kb));
+    @EventHandler
+    public void onTransform(EntityTransformEvent e) {
+        if (isBot(e.getEntity())) e.setCancelled(true);
     }
 
     @EventHandler
@@ -101,12 +111,12 @@ public class BotManager implements Listener {
         e.setCancelled(true);
         ItemStack it = e.getCurrentItem();
         if (it == null || e.getClickedInventory() != menu.inv) return;
-        if (!menu.bot.npc.isSpawned()) return;
+        Zombie body = menu.bot.body;
+        if (!body.isValid()) return;
         Player p = (Player) e.getWhoClicked();
-        Player body = (Player) menu.bot.npc.getEntity();
 
         if (it.getType() == Material.ELYTRA) {
-            body.getInventory().setChestplate(new ItemStack(Material.ELYTRA));
+            body.getEquipment().setChestplate(new ItemStack(Material.ELYTRA));
             Menu speeds = create(menu.bot, "Flight Speed");
             int slot = 10;
             for (int s : new int[]{1, 5, 10, 15}) {
@@ -139,9 +149,9 @@ public class BotManager implements Listener {
 
     private void fly() {
         for (Bot bot : bots.values()) {
-            if (bot.speed == 0 || !bot.npc.isSpawned()) continue;
-            Player body = (Player) bot.npc.getEntity();
-            Location next = body.getLocation().add(bot.dir.clone().multiply(bot.speed / 20.0));
+            if (bot.speed == 0 || !bot.body.isValid()) continue;
+            Location next = bot.body.getLocation()
+                    .add(bot.dir.clone().multiply(bot.speed / 20.0));
             Location ahead = next.clone().add(bot.dir.clone().multiply(0.6));
 
             boolean blocked = !ahead.getWorld().isChunkLoaded(
@@ -153,8 +163,8 @@ public class BotManager implements Listener {
                 continue;
             }
             next.setDirection(bot.dir);
-            body.teleport(next);
-            body.setGliding(true);
+            bot.body.teleport(next);
+            bot.body.setGliding(true);
         }
     }
 
