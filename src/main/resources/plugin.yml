@@ -1,0 +1,13 @@
+name: Hitsync
+version: '1.0'
+main: me.hitsync.Hitsync
+api-version: '1.21'
+depend: [Citizens]
+commands:
+  pvpsystem: { permission: hitsync.admin, usage: "/pvpsystem <0-9>" }
+  hitsync: { permission: hitsync.admin, usage: "/hitsync <on|off|reload>" }
+  hitdamage: { permission: hitsync.admin, usage: "/hitdamage <on|off>" }
+  addbot: { permission: hitsync.admin }
+  removebot: { permission: hitsync.admin }
+permissions:
+  hitsync.admin: { default: op }
