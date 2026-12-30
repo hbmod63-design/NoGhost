@@ -74,7 +74,7 @@ public class Hitsync extends JavaPlugin implements Listener {
         if (!active() || !(e.getDamager() instanceof Player)) return;
         if (e.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) return;
         if (!(e.getEntity() instanceof LivingEntity victim)) return;
-        if (!(victim instanceof Player)) return;
+        if (!(victim instanceof Player) && !bots.isBot(victim)) return;
 
         int level = getConfig().getInt("level");
         // level 1 = 10 ticks between hits, level 9 = 2 ticks
