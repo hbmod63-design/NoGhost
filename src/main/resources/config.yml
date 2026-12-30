@@ -1,0 +1,3 @@
+enabled: true
+level: 1        # 0 = vanilla, 1 = Bedrock-like, 9 = fastest
+hitdamage: true # true = full damage without cooldown
